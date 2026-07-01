@@ -1,0 +1,1579 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Neon Particle Hand — Gesture Canvas</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;500;700;900&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #000;
+    overflow: hidden;
+    width: 100vw;
+    height: 100vh;
+    font-family: 'Outfit', 'Segoe UI', system-ui, sans-serif;
+  }
+
+  #canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    cursor: none;
+  }
+
+  /* ─── PiP Camera ──────────────────────────────────────── */
+  #pip-container {
+    position: fixed;
+    bottom: 24px;
+    right: 24px;
+    width: 340px;
+    height: 255px;
+    border-radius: 18px;
+    overflow: hidden;
+    border: 2px solid rgba(168, 85, 247, 0.8);
+    box-shadow:
+      0 0 14px rgba(168, 85, 247, 0.6),
+      0 0 40px rgba(168, 85, 247, 0.25),
+      inset 0 0 20px rgba(0,0,0,0.5);
+    z-index: 100;
+    background: #000;
+    transition: border-color 0.8s ease, box-shadow 0.8s ease;
+  }
+
+  #pip-container::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 16px;
+    background: linear-gradient(135deg, rgba(168,85,247,0.1), transparent 50%);
+    z-index: 2;
+    pointer-events: none;
+  }
+
+  #webcam {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transform: scaleX(-1);
+    display: block;
+  }
+
+  #tracking-canvas {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    object-fit: cover;
+    transform: scaleX(-1);
+    z-index: 2;
+    pointer-events: none;
+  }
+
+  #pip-label {
+    position: absolute;
+    top: 8px; left: 10px;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: rgba(216, 180, 254, 0.9);
+    text-transform: uppercase;
+    text-shadow: 0 0 6px rgba(168,85,247,0.8);
+    z-index: 3;
+    pointer-events: none;
+  }
+
+  /* ─── Gesture Label ───────────────────────────────────── */
+  #gesture-label {
+    position: fixed;
+    top: 28px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: rgba(216, 180, 254, 0.9);
+    text-shadow: 0 0 12px rgba(168,85,247,0.9), 0 0 30px rgba(168,85,247,0.4);
+    pointer-events: none;
+    z-index: 50;
+    transition: opacity 0.5s ease, transform 0.5s ease, color 0.6s ease;
+  }
+
+  #gesture-label.switching {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-8px);
+  }
+
+  /* ─── Stats ───────────────────────────────────────────── */
+  #stats-panel {
+    position: fixed;
+    top: 14px;
+    left: 14px;
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.05em;
+    color: rgba(180, 160, 220, 0.45);
+    z-index: 50;
+    pointer-events: none;
+    line-height: 1.6;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ─── Hint Panel (Glassmorphism) ──────────────────────── */
+  #hint-panel {
+    position: fixed;
+    bottom: 28px;
+    left: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    z-index: 50;
+    padding: 14px 18px;
+    border-radius: 14px;
+    background: rgba(255,255,255,0.06);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(255,255,255,0.1);
+    box-shadow: 0 4px 24px rgba(0,0,0,0.4), 0 0 1px rgba(168,85,247,0.3);
+    pointer-events: none;
+    transition: opacity 0.6s ease;
+  }
+
+  .hint-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.06em;
+    color: rgba(200, 180, 240, 0.7);
+    transition: color 0.4s ease;
+  }
+
+  .hint-row.active {
+    color: rgba(255, 255, 255, 0.95);
+    text-shadow: 0 0 8px currentColor;
+  }
+
+  .hint-icon { font-size: 14px; }
+
+  /* ─── Audio Toggle ────────────────────────────────────── */
+  #audio-toggle {
+    position: fixed;
+    top: 14px;
+    right: 14px;
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: rgba(255,255,255,0.06);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255,255,255,0.1);
+    color: rgba(200, 180, 240, 0.7);
+    font-size: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    z-index: 50;
+    transition: all 0.3s ease;
+  }
+  #audio-toggle:hover {
+    background: rgba(255,255,255,0.12);
+    color: #d8b4fe;
+    box-shadow: 0 0 12px rgba(168,85,247,0.4);
+  }
+  #audio-toggle.muted { opacity: 0.4; }
+
+  /* ─── Loading Overlay ─────────────────────────────────── */
+  #loading-overlay {
+    position: fixed;
+    inset: 0;
+    background: #000;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 999;
+    gap: 20px;
+    transition: opacity 0.8s ease;
+  }
+  #loading-overlay.hidden { opacity: 0; pointer-events: none; }
+
+  .loading-title {
+    font-size: 24px;
+    font-weight: 900;
+    letter-spacing: 0.25em;
+    text-transform: uppercase;
+    color: #d8b4fe;
+    text-shadow: 0 0 24px rgba(168,85,247,0.8);
+  }
+
+  .loading-bar-wrap {
+    width: 240px;
+    height: 3px;
+    background: rgba(168,85,247,0.15);
+    border-radius: 3px;
+    overflow: hidden;
+  }
+
+  .loading-bar {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #7c3aed, #a855f7, #e879f9);
+    border-radius: 3px;
+    animation: load 2.5s ease-out forwards;
+    box-shadow: 0 0 10px rgba(168,85,247,0.8);
+  }
+
+  @keyframes load { to { width: 90%; } }
+
+  .loading-sub {
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: rgba(216, 180, 254, 0.5);
+    animation: pulse 2s ease-in-out infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 0.5; }
+    50% { opacity: 1; }
+  }
+</style>
+</head>
+<body>
+
+<div id="loading-overlay">
+  <div class="loading-title">Neon Particle Hand</div>
+  <div class="loading-bar-wrap"><div class="loading-bar"></div></div>
+  <div class="loading-sub">Loading MediaPipe &middot; Initializing GPU</div>
+</div>
+
+<canvas id="canvas"></canvas>
+
+<div id="pip-container">
+  <span id="pip-label">Camera</span>
+  <video id="webcam" autoplay playsinline muted></video>
+  <canvas id="tracking-canvas"></canvas>
+</div>
+
+<div id="gesture-label">Show your hand to begin</div>
+
+<div id="stats-panel">
+  <div id="fps-display">60 FPS</div>
+  <div id="particle-count">4500 particles</div>
+</div>
+
+<div id="hint-panel">
+  <div class="hint-row" data-gesture="fist"><span class="hint-icon">&#9994;</span><span>Fist &rarr; Saturn</span></div>
+  <div class="hint-row" data-gesture="palm"><span class="hint-icon">&#9995;</span><span>Palm &rarr; Heart</span></div>
+  <div class="hint-row" data-gesture="point"><span class="hint-icon">&#9757;</span><span>Point &rarr; I LOVE YOU</span></div>
+  <div class="hint-row" data-gesture="peace"><span class="hint-icon">&#9996;</span><span>Peace &rarr; SEE YOU</span></div>
+  <div class="hint-row" data-gesture="thumb"><span class="hint-icon">&#128077;</span><span>Thumb &rarr; Supernova</span></div>
+  <div class="hint-row" data-gesture="rock"><span class="hint-icon">&#129304;</span><span>Rock &rarr; Lightning</span></div>
+  <div class="hint-row" data-gesture="three"><span class="hint-icon">&#128406;</span><span>Three &rarr; DNA Helix</span></div>
+  <div class="hint-row" data-gesture="shaka"><span class="hint-icon">&#129305;</span><span>Shaka &rarr; Snowflake</span></div>
+  <div class="hint-row" data-gesture="pinch"><span class="hint-icon">&#128588;</span><span>Pinch &rarr; Black Hole</span></div>
+  <div class="hint-row" data-gesture="gun"><span class="hint-icon">&#128073;</span><span>Gun &rarr; Crosshair</span></div>
+</div>
+
+<button id="audio-toggle" title="Toggle Audio">&#128266;</button>
+
+<script type="module">
+import { FilesetResolver, HandLandmarker } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm";
+
+// ═══════════════════════════════════════════════════════════════════
+//  CANVAS SETUP
+// ═══════════════════════════════════════════════════════════════════
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d', { alpha: false });
+
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+resize();
+window.addEventListener('resize', resize);
+
+const W = () => canvas.width;
+const H = () => canvas.height;
+
+// ═══════════════════════════════════════════════════════════════════
+//  COLOR PALETTES PER GESTURE
+// ═══════════════════════════════════════════════════════════════════
+const GESTURE_PALETTES = {
+  fist:   { hueBase: 35,  hueRange: 30,  sat: 90, name: 'Saturn',      border: 'rgba(255,180,50,0.7)',  shadow: 'rgba(255,160,30,0.5)' },
+  palm:   { hueBase: 340, hueRange: 30,  sat: 85, name: 'Heart',       border: 'rgba(255,80,130,0.7)',  shadow: 'rgba(255,50,100,0.5)' },
+  point:  { hueBase: 190, hueRange: 30,  sat: 90, name: 'I LOVE YOU',  border: 'rgba(0,210,255,0.7)',   shadow: 'rgba(0,180,255,0.5)' },
+  peace:  { hueBase: 140, hueRange: 30,  sat: 85, name: 'SEE YOU',     border: 'rgba(80,255,130,0.7)',  shadow: 'rgba(50,230,100,0.5)' },
+  thumb:  { hueBase: 45,  hueRange: 20,  sat: 70, name: 'Supernova',   border: 'rgba(255,230,120,0.7)', shadow: 'rgba(255,220,80,0.5)' },
+  rock:   { hueBase: 55,  hueRange: 15,  sat: 95, name: 'Lightning',   border: 'rgba(255,255,100,0.7)', shadow: 'rgba(255,255,50,0.5)' },
+  three:  { hueBase: 280, hueRange: 60,  sat: 80, name: 'DNA Helix',   border: 'rgba(180,100,255,0.7)', shadow: 'rgba(160,80,255,0.5)' },
+  shaka:  { hueBase: 175, hueRange: 25,  sat: 80, name: 'Snowflake',   border: 'rgba(100,240,220,0.7)', shadow: 'rgba(80,220,200,0.5)' },
+  pinch:  { hueBase: 270, hueRange: 40,  sat: 90, name: 'Black Hole',  border: 'rgba(140,50,255,0.7)',  shadow: 'rgba(120,30,255,0.5)' },
+  gun:    { hueBase: 0,   hueRange: 20,  sat: 90, name: 'Crosshair',   border: 'rgba(255,60,60,0.7)',   shadow: 'rgba(255,30,30,0.5)' },
+  none:   { hueBase: 270, hueRange: 40,  sat: 70, name: 'Tracking...', border: 'rgba(168,85,247,0.7)',  shadow: 'rgba(168,85,247,0.5)' },
+};
+
+// Current palette for smooth transitions
+let currentPalette = GESTURE_PALETTES.none;
+let targetPalette = GESTURE_PALETTES.none;
+let paletteT = 1;
+
+function lerpPalette(a, b, t) {
+  return {
+    hueBase: a.hueBase + (b.hueBase - a.hueBase) * t,
+    hueRange: a.hueRange + (b.hueRange - a.hueRange) * t,
+    sat: a.sat + (b.sat - a.sat) * t,
+  };
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  STARFIELD BACKGROUND
+// ═══════════════════════════════════════════════════════════════════
+const NUM_STARS = 200;
+const stars = [];
+for (let i = 0; i < NUM_STARS; i++) {
+  stars.push({
+    x: Math.random(),
+    y: Math.random(),
+    sz: 0.3 + Math.random() * 1.2,
+    twinkleSpeed: 1 + Math.random() * 3,
+    twinkleOffset: Math.random() * Math.PI * 2,
+    alpha: 0.3 + Math.random() * 0.5,
+  });
+}
+
+function drawStarfield(timestamp) {
+  for (const s of stars) {
+    const flicker = 0.5 + 0.5 * Math.sin(timestamp * 0.001 * s.twinkleSpeed + s.twinkleOffset);
+    const a = s.alpha * flicker;
+    ctx.fillStyle = `rgba(220,220,255,${a})`;
+    ctx.beginPath();
+    ctx.arc(s.x * W(), s.y * H(), s.sz, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  NEBULA CLOUDS
+// ═══════════════════════════════════════════════════════════════════
+const nebulae = [];
+for (let i = 0; i < 8; i++) {
+  nebulae.push({
+    x: Math.random(),
+    y: Math.random(),
+    r: 150 + Math.random() * 250,
+    hue: 250 + Math.random() * 80,
+    alpha: 0.008 + Math.random() * 0.012,
+    vx: (Math.random() - 0.5) * 0.00008,
+    vy: (Math.random() - 0.5) * 0.00006,
+  });
+}
+
+function drawNebulae() {
+  for (const n of nebulae) {
+    n.x += n.vx; n.y += n.vy;
+    if (n.x < -0.2) n.x = 1.2;
+    if (n.x > 1.2) n.x = -0.2;
+    if (n.y < -0.2) n.y = 1.2;
+    if (n.y > 1.2) n.y = -0.2;
+    const grd = ctx.createRadialGradient(n.x*W(), n.y*H(), 0, n.x*W(), n.y*H(), n.r);
+    grd.addColorStop(0, `hsla(${n.hue},70%,50%,${n.alpha})`);
+    grd.addColorStop(0.5, `hsla(${n.hue},60%,40%,${n.alpha * 0.5})`);
+    grd.addColorStop(1, 'transparent');
+    ctx.fillStyle = grd;
+    ctx.beginPath();
+    ctx.arc(n.x*W(), n.y*H(), n.r, 0, Math.PI*2);
+    ctx.fill();
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  BOKEH LAYER (gesture-reactive)
+// ═══════════════════════════════════════════════════════════════════
+const bokeh = [];
+for (let i = 0; i < 50; i++) {
+  bokeh.push({
+    x: Math.random(), y: Math.random(),
+    r: 25 + Math.random() * 90,
+    a: Math.random() * 0.035 + 0.005,
+    hue: 260 + Math.random() * 60,
+    targetHue: 260 + Math.random() * 60,
+    vx: (Math.random() - 0.5) * 0.00015,
+    vy: (Math.random() - 0.5) * 0.0001,
+  });
+}
+
+function drawBokeh() {
+  for (const b of bokeh) {
+    b.hue += (b.targetHue - b.hue) * 0.01;
+    b.x += b.vx; b.y += b.vy;
+    if (b.x < -0.1) b.x = 1.1;
+    if (b.x > 1.1) b.x = -0.1;
+    if (b.y < -0.1) b.y = 1.1;
+    if (b.y > 1.1) b.y = -0.1;
+    const grd = ctx.createRadialGradient(b.x*W(), b.y*H(), 0, b.x*W(), b.y*H(), b.r);
+    grd.addColorStop(0, `hsla(${b.hue},80%,65%,${b.a})`);
+    grd.addColorStop(1, 'transparent');
+    ctx.fillStyle = grd;
+    ctx.beginPath();
+    ctx.arc(b.x*W(), b.y*H(), b.r, 0, Math.PI*2);
+    ctx.fill();
+  }
+}
+
+function updateBokehColors(palette) {
+  for (const b of bokeh) {
+    b.targetHue = palette.hueBase + (Math.random() - 0.5) * palette.hueRange;
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  SHOOTING STARS
+// ═══════════════════════════════════════════════════════════════════
+const shootingStars = [];
+let lastShootTime = 0;
+
+function spawnShootingStar(timestamp) {
+  if (timestamp - lastShootTime < 3000 + Math.random() * 5000) return;
+  lastShootTime = timestamp;
+  const angle = -0.3 - Math.random() * 0.4;
+  const speed = 8 + Math.random() * 12;
+  shootingStars.push({
+    x: Math.random() * W(),
+    y: Math.random() * H() * 0.4,
+    vx: Math.cos(angle) * speed,
+    vy: Math.sin(angle) * speed * -1,
+    life: 0,
+    maxLife: 30 + Math.random() * 40,
+    trail: [],
+  });
+}
+
+function drawShootingStars() {
+  for (let i = shootingStars.length - 1; i >= 0; i--) {
+    const s = shootingStars[i];
+    s.x += s.vx; s.y += s.vy;
+    s.life++;
+    s.trail.push({ x: s.x, y: s.y });
+    if (s.trail.length > 12) s.trail.shift();
+
+    const fade = 1 - s.life / s.maxLife;
+    if (fade <= 0) { shootingStars.splice(i, 1); continue; }
+
+    ctx.strokeStyle = `rgba(255,255,255,${fade * 0.8})`;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (let j = 0; j < s.trail.length; j++) {
+      const t = s.trail[j];
+      if (j === 0) ctx.moveTo(t.x, t.y);
+      else ctx.lineTo(t.x, t.y);
+    }
+    ctx.stroke();
+
+    ctx.fillStyle = `rgba(255,255,255,${fade})`;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, 2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  SHOCKWAVE EFFECT
+// ═══════════════════════════════════════════════════════════════════
+const shockwaves = [];
+
+function triggerShockwave(x, y, hue) {
+  shockwaves.push({ x, y, radius: 0, maxRadius: 300, alpha: 0.6, hue });
+}
+
+function drawShockwaves() {
+  for (let i = shockwaves.length - 1; i >= 0; i--) {
+    const sw = shockwaves[i];
+    sw.radius += 8;
+    sw.alpha *= 0.94;
+    if (sw.alpha < 0.01 || sw.radius > sw.maxRadius) {
+      shockwaves.splice(i, 1);
+      continue;
+    }
+    ctx.strokeStyle = `hsla(${sw.hue},90%,70%,${sw.alpha})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Inner glow ring
+    const grd = ctx.createRadialGradient(sw.x, sw.y, sw.radius * 0.8, sw.x, sw.y, sw.radius);
+    grd.addColorStop(0, 'transparent');
+    grd.addColorStop(1, `hsla(${sw.hue},80%,60%,${sw.alpha * 0.3})`);
+    ctx.fillStyle = grd;
+    ctx.beginPath();
+    ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  PARTICLE SYSTEM
+// ═══════════════════════════════════════════════════════════════════
+const NUM_PARTICLES = 4500;
+
+class Particle {
+  constructor(i) {
+    this.i = i;
+    this.x = Math.random() * 1200;
+    this.y = Math.random() * 800;
+    this.vx = 0; this.vy = 0;
+    this.size = 0.6 + Math.random() * 1.8;
+    this.baseSize = this.size;
+    this.hue = 260 + Math.random() * 80;
+    this.alpha = 0.5 + Math.random() * 0.5;
+    this.life = Math.random() * 100;
+    this.speed = 0.035 + Math.random() * 0.045;
+    // Trail
+    this.trail = [];
+    this.maxTrail = 3;
+  }
+}
+
+const particles = Array.from({ length: NUM_PARTICLES }, (_, i) => new Particle(i));
+
+// ═══════════════════════════════════════════════════════════════════
+//  PARAMETRIC SHAPE GENERATORS
+// ═══════════════════════════════════════════════════════════════════
+
+// SATURN (rotating ring)
+let saturnAngle = 0;
+function getSaturnPoints(cx, cy, n, timestamp) {
+  const pts = [];
+  const Rs = 170;
+  const ringRx = 280, ringRy = 50;
+  saturnAngle = (timestamp || 0) * 0.0003;
+
+  const planetCount = Math.floor(n * 0.45);
+  for (let i = 0; i < planetCount; i++) {
+    const phi = Math.acos(1 - 2 * (i + 0.5) / planetCount);
+    const theta = Math.PI * (1 + Math.sqrt(5)) * i;
+    const sx = Rs * Math.sin(phi) * Math.cos(theta);
+    const sy = Rs * Math.sin(phi) * Math.sin(theta) * 0.38;
+    const sz = Rs * Math.cos(phi);
+    const rx = sx;
+    const ry = sy * Math.cos(0.3) - sz * Math.sin(0.3);
+    pts.push({ x: cx + rx, y: cy + ry });
+  }
+
+  const ringCount = Math.floor(n * 0.35);
+  const ringLayers = 5;
+  for (let l = 0; l < ringLayers; l++) {
+    const frac = l / (ringLayers - 1);
+    const rRx = ringRx * (0.7 + frac * 0.3);
+    const rRy = ringRy * (0.7 + frac * 0.3);
+    const lCount = Math.floor(ringCount / ringLayers);
+    for (let i = 0; i < lCount; i++) {
+      const t = (i / lCount) * Math.PI * 2 + saturnAngle;
+      pts.push({ x: cx + rRx * Math.cos(t), y: cy + rRy * Math.sin(t) * Math.cos(0.18) });
+    }
+  }
+
+  const rest = n - pts.length;
+  for (let i = 0; i < rest; i++) {
+    const t = Math.random() * Math.PI * 2;
+    const r = Rs * (0.82 + Math.random() * 0.18);
+    pts.push({ x: cx + r * Math.cos(t), y: cy + r * Math.sin(t) * 0.38 });
+  }
+  return pts;
+}
+
+// HEART (pulsating)
+function getHeartPoints(cx, cy, n, timestamp) {
+  const pts = [];
+  const beatPhase = Math.sin((timestamp || 0) * 0.005) * 0.08;
+  const scale = 210 * (1 + beatPhase);
+  const layers = 6;
+  for (let l = 0; l < layers; l++) {
+    const s = scale * (0.35 + l * 0.13);
+    const lCount = Math.floor(n / layers);
+    for (let i = 0; i < lCount; i++) {
+      const t = (i / lCount) * Math.PI * 2;
+      const hx = s * 16 * Math.pow(Math.sin(t), 3) / 16;
+      const hy = -s * (13 * Math.cos(t) - 5 * Math.cos(2*t) - 2 * Math.cos(3*t) - Math.cos(4*t)) / 16;
+      const noise = l >= layers-2 ? (Math.random()-0.5)*5 : 0;
+      pts.push({ x: cx + hx + noise, y: cy + hy + noise - 10 });
+    }
+  }
+  while (pts.length < n) pts.push(pts[Math.floor(Math.random() * pts.length)]);
+  return pts;
+}
+
+// SUPERNOVA (thumb up) — expanding star burst
+function getSupernovaPoints(cx, cy, n, timestamp) {
+  const pts = [];
+  const time = (timestamp || 0) * 0.001;
+  const burstPhase = (Math.sin(time * 2) * 0.5 + 0.5);
+  const outerR = 200 + burstPhase * 60;
+  const innerR = outerR * 0.35;
+  const spikes = 8;
+
+  // Core sphere
+  const coreCount = Math.floor(n * 0.3);
+  for (let i = 0; i < coreCount; i++) {
+    const a = (i / coreCount) * Math.PI * 2;
+    const r = innerR * Math.sqrt(Math.random());
+    pts.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
+  }
+
+  // Spikes/rays
+  const spikeCount = Math.floor(n * 0.5);
+  const perSpike = Math.floor(spikeCount / spikes);
+  for (let s = 0; s < spikes; s++) {
+    const baseAngle = (s / spikes) * Math.PI * 2 + time * 0.5;
+    for (let j = 0; j < perSpike; j++) {
+      const t = j / perSpike;
+      const r = innerR + (outerR - innerR) * t;
+      const spread = (1 - t) * 0.15;
+      const a = baseAngle + (Math.random() - 0.5) * spread;
+      pts.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
+    }
+  }
+
+  // Ejected particles
+  const ejectCount = n - pts.length;
+  for (let i = 0; i < ejectCount; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const r = outerR * (1 + Math.random() * 0.3);
+    pts.push({ x: cx + Math.cos(a) * r + (Math.random()-0.5)*10, y: cy + Math.sin(a) * r + (Math.random()-0.5)*10 });
+  }
+  return pts;
+}
+
+// LIGHTNING (animated jitter)
+function getLightningPoints(cx, cy, n, timestamp) {
+  const pts = [];
+  const h = 360;
+  const jitter = Math.sin((timestamp || 0) * 0.01) * 15;
+  const bolts = 3;
+  const ptsPerBolt = Math.floor(n / bolts);
+
+  for (let b = 0; b < bolts; b++) {
+    const offsetX = (b - 1) * 60 + jitter * (b - 1) * 0.5;
+    const segments = 8 + Math.floor(Math.random() * 4);
+    const segPts = Math.floor(ptsPerBolt / segments);
+    let prevX = cx + offsetX;
+    let prevY = cy - h / 2;
+
+    for (let s = 0; s < segments; s++) {
+      const nextY = cy - h / 2 + (h * (s + 1)) / segments;
+      const nextX = cx + offsetX + (Math.random() - 0.5) * 80;
+      for (let j = 0; j < segPts; j++) {
+        const t = j / segPts;
+        pts.push({
+          x: prevX + (nextX - prevX) * t + (Math.random() - 0.5) * 4,
+          y: prevY + (nextY - prevY) * t + (Math.random() - 0.5) * 3,
+        });
+      }
+      prevX = nextX;
+      prevY = nextY;
+    }
+  }
+
+  while (pts.length < n) pts.push(pts[Math.floor(Math.random() * pts.length)]);
+  return pts;
+}
+
+// DNA HELIX (three fingers)
+function getDNAHelixPoints(cx, cy, n, timestamp) {
+  const pts = [];
+  const height = 400;
+  const radius = 100;
+  const turns = 3;
+  const time = (timestamp || 0) * 0.001;
+
+  const strandCount = Math.floor(n * 0.4);
+  // Strand 1
+  for (let i = 0; i < strandCount; i++) {
+    const t = i / strandCount;
+    const y = cy - height / 2 + t * height;
+    const angle = t * turns * Math.PI * 2 + time;
+    const x = cx + Math.cos(angle) * radius;
+    const z = Math.sin(angle);
+    const size = 0.6 + (z + 1) * 0.3;
+    pts.push({ x, y, _z: z, _sz: size });
+  }
+  // Strand 2
+  for (let i = 0; i < strandCount; i++) {
+    const t = i / strandCount;
+    const y = cy - height / 2 + t * height;
+    const angle = t * turns * Math.PI * 2 + time + Math.PI;
+    const x = cx + Math.cos(angle) * radius;
+    const z = Math.sin(angle);
+    pts.push({ x, y, _z: z });
+  }
+  // Connecting bars
+  const barCount = n - pts.length;
+  const numBars = 20;
+  const perBar = Math.floor(barCount / numBars);
+  for (let b = 0; b < numBars; b++) {
+    const t = b / numBars;
+    const y = cy - height / 2 + t * height;
+    const angle = t * turns * Math.PI * 2 + time;
+    const x1 = cx + Math.cos(angle) * radius;
+    const x2 = cx + Math.cos(angle + Math.PI) * radius;
+    for (let j = 0; j < perBar; j++) {
+      const lt = j / perBar;
+      pts.push({ x: x1 + (x2 - x1) * lt, y: y + (Math.random()-0.5)*3 });
+    }
+  }
+  while (pts.length < n) pts.push(pts[Math.floor(Math.random() * pts.length)]);
+  return pts;
+}
+
+// SNOWFLAKE (shaka)
+function getSnowflakePoints(cx, cy, n) {
+  const pts = [];
+  const arms = 6;
+  const armLength = 200;
+  const branchLength = 80;
+  const ptsPerArm = Math.floor(n / arms);
+
+  for (let a = 0; a < arms; a++) {
+    const baseAngle = (a / arms) * Math.PI * 2 - Math.PI / 2;
+    const mainPts = Math.floor(ptsPerArm * 0.4);
+    // Main arm
+    for (let i = 0; i < mainPts; i++) {
+      const t = i / mainPts;
+      const r = t * armLength;
+      pts.push({
+        x: cx + Math.cos(baseAngle) * r + (Math.random()-0.5)*2,
+        y: cy + Math.sin(baseAngle) * r + (Math.random()-0.5)*2,
+      });
+    }
+    // Side branches
+    const branchPts = Math.floor(ptsPerArm * 0.3);
+    for (let b = 0; b < 3; b++) {
+      const branchStart = armLength * (0.3 + b * 0.25);
+      const bLen = branchLength * (1 - b * 0.2);
+      const bx = cx + Math.cos(baseAngle) * branchStart;
+      const by = cy + Math.sin(baseAngle) * branchStart;
+      const perBranch = Math.floor(branchPts / 6);
+
+      for (let side = -1; side <= 1; side += 2) {
+        const branchAngle = baseAngle + side * Math.PI / 3;
+        for (let i = 0; i < perBranch; i++) {
+          const t = i / perBranch;
+          pts.push({
+            x: bx + Math.cos(branchAngle) * bLen * t,
+            y: by + Math.sin(branchAngle) * bLen * t,
+          });
+        }
+      }
+    }
+  }
+  // Center hexagon
+  const rest = n - pts.length;
+  for (let i = 0; i < rest; i++) {
+    const a = (i / rest) * Math.PI * 2;
+    const r = 20 * Math.random();
+    pts.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
+  }
+  return pts;
+}
+
+// BLACK HOLE (pinch) — spiral vortex
+function getBlackHolePoints(cx, cy, n, timestamp) {
+  const pts = [];
+  const time = (timestamp || 0) * 0.001;
+  const spiralArms = 4;
+  const maxR = 280;
+
+  // Event horizon core
+  const coreCount = Math.floor(n * 0.15);
+  for (let i = 0; i < coreCount; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const r = Math.random() * 15;
+    pts.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
+  }
+
+  // Spiral arms
+  const armCount = Math.floor((n - coreCount) / spiralArms);
+  for (let arm = 0; arm < spiralArms; arm++) {
+    const armOffset = (arm / spiralArms) * Math.PI * 2;
+    for (let i = 0; i < armCount; i++) {
+      const t = i / armCount;
+      const r = 15 + t * maxR;
+      const angle = armOffset + t * Math.PI * 3 + time * 1.5;
+      const spread = t * 15;
+      pts.push({
+        x: cx + Math.cos(angle) * r + (Math.random()-0.5) * spread,
+        y: cy + Math.sin(angle) * r * 0.7 + (Math.random()-0.5) * spread,
+      });
+    }
+  }
+  while (pts.length < n) pts.push(pts[Math.floor(Math.random() * pts.length)]);
+  return pts;
+}
+
+// CROSSHAIR (gun gesture) — animated concentric circles
+function getCrosshairPoints(cx, cy, n, timestamp) {
+  const pts = [];
+  const time = (timestamp || 0) * 0.001;
+  const pulseR = 10 * Math.sin(time * 3);
+
+  // Concentric rings
+  const rings = [60 + pulseR, 120, 180];
+  const ptsPerRing = Math.floor(n * 0.2);
+  for (const r of rings) {
+    for (let i = 0; i < ptsPerRing; i++) {
+      const a = (i / ptsPerRing) * Math.PI * 2;
+      pts.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
+    }
+  }
+
+  // Cross lines
+  const lineLen = 220;
+  const ptsPerLine = Math.floor(n * 0.08);
+  for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+    for (let i = 0; i < ptsPerLine; i++) {
+      const t = i / ptsPerLine;
+      pts.push({ x: cx + dx * t * lineLen, y: cy + dy * t * lineLen });
+    }
+  }
+
+  // Center dot
+  const rest = n - pts.length;
+  for (let i = 0; i < rest; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const r = Math.random() * 10;
+    pts.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
+  }
+  return pts;
+}
+
+// INFINITY
+function getInfinityPoints(cx, cy, n) {
+  const pts = [];
+  const a = 220;
+  const layers = 6;
+  for (let l = 0; l < layers; l++) {
+    const s = a * (1 + l * 0.06);
+    const lCount = Math.floor(n / layers);
+    for (let i = 0; i < lCount; i++) {
+      const t = (i / lCount) * Math.PI * 2;
+      const denom = Math.sin(t) * Math.sin(t) + 1;
+      const px = s * Math.SQRT2 * Math.cos(t) / denom;
+      const py = s * Math.SQRT2 * Math.cos(t) * Math.sin(t) / denom;
+      pts.push({ x: cx + px, y: cy + py });
+    }
+  }
+  while (pts.length < n) pts.push(pts[Math.floor(Math.random() * pts.length)]);
+  return pts;
+}
+
+// STAR (kept as fallback)
+function getStarPoints(cx, cy, n) {
+  const pts = [];
+  const outerR = 220;
+  const innerR = outerR * 0.382;
+  const vertices = [];
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 === 0 ? outerR : innerR;
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    vertices.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
+  }
+  const ptsPerEdge = Math.floor(n / 10);
+  for (let i = 0; i < 10; i++) {
+    const v1 = vertices[i];
+    const v2 = vertices[(i + 1) % 10];
+    for (let j = 0; j < ptsPerEdge; j++) {
+      const t = j / ptsPerEdge;
+      pts.push({ x: v1.x + (v2.x - v1.x) * t, y: v1.y + (v2.y - v1.y) * t });
+    }
+  }
+  while (pts.length < n) pts.push(pts[Math.floor(Math.random() * pts.length)]);
+  return pts;
+}
+
+// ═══ TEXT RENDERER ═══════════════════════════════════════════════
+function getLetter(char, ox, oy, h) {
+  const pts = [];
+  const w = h * 0.55;
+
+  function line(x1, y1, x2, y2) {
+    const d = Math.hypot(x2-x1, y2-y1);
+    const steps = Math.max(Math.ceil(d / 2.5), 5);
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      pts.push({ x: ox + x1 + (x2-x1)*t, y: oy + y1 + (y2-y1)*t });
+    }
+  }
+
+  function arc(cx, cy, rx, ry, a1, a2, steps) {
+    steps = steps || Math.ceil(Math.abs(a2-a1) * Math.max(rx,ry) / 2.5);
+    steps = Math.max(steps, 10);
+    for (let i = 0; i <= steps; i++) {
+      const a = a1 + (a2-a1)*(i/steps);
+      pts.push({ x: ox + cx + rx*Math.cos(a), y: oy + cy + ry*Math.sin(a) });
+    }
+  }
+
+  switch(char) {
+    case 'A': line(0,h,w/2,0); line(w/2,0,w,h); line(w*0.2,h*0.6,w*0.8,h*0.6); break;
+    case 'B': line(0,0,0,h); line(0,0,w*0.6,0); arc(w*0.6,h*0.25,w*0.35,h*0.25,Math.PI*1.5,Math.PI*0.5); line(0,h/2,w*0.6,h/2); arc(w*0.6,h*0.75,w*0.38,h*0.25,Math.PI*1.5,Math.PI*0.5); line(0,h,w*0.6,h); break;
+    case 'C': arc(w/2, h/2, w/2, h/2, Math.PI*0.25, Math.PI*1.75); break;
+    case 'D': line(0,0,0,h); line(0,0,w*0.4,0); arc(w*0.4,h/2,w*0.55,h/2,Math.PI*1.5,Math.PI*0.5); line(0,h,w*0.4,h); break;
+    case 'E': line(0,0,0,h); line(0,0,w,0); line(0,h/2,w*0.8,h/2); line(0,h,w,h); break;
+    case 'F': line(0,0,0,h); line(0,0,w,0); line(0,h*0.45,w*0.75,h*0.45); break;
+    case 'G': arc(w/2,h/2,w/2,h/2,Math.PI*0.3,Math.PI*1.7); line(w,h/2,w*0.55,h/2); line(w,h*0.5,w,h*0.78); break;
+    case 'H': line(0,0,0,h); line(w,0,w,h); line(0,h/2,w,h/2); break;
+    case 'I': line(w/2,0,w/2,h); line(w*0.15,0,w*0.85,0); line(w*0.15,h,w*0.85,h); break;
+    case 'K': line(0,0,0,h); line(w,0,0,h*0.5); line(0,h*0.5,w,h); break;
+    case 'L': line(0,0,0,h); line(0,h,w*1.1,h); break;
+    case 'N': line(0,h,0,0); line(0,0,w,h); line(w,h,w,0); break;
+    case 'O': arc(w/2,h/2,w/2,h/2,0,Math.PI*2); break;
+    case 'P': line(0,0,0,h); line(0,0,w*0.6,0); arc(w*0.6,h*0.25,w*0.35,h*0.25,Math.PI*1.5,Math.PI*0.5); line(0,h*0.5,w*0.6,h*0.5); break;
+    case 'R': line(0,0,0,h); line(0,0,w*0.6,0); arc(w*0.6,h*0.25,w*0.35,h*0.25,Math.PI*1.5,Math.PI*0.5); line(0,h*0.5,w*0.6,h*0.5); line(w*0.3,h*0.5,w,h); break;
+    case 'S': {
+      const r = h * 0.25;
+      const mx = w / 2;
+      arc(mx, r, w*0.42, r, 0, Math.PI, 22);
+      arc(mx, h-r, w*0.42, r, Math.PI, Math.PI*2, 22);
+      for (let i=0; i<=6; i++) pts.push({x: ox + w*(0.08 + 0.84*(i/6)), y: oy + h*0.5});
+      break;
+    }
+    case 'T': line(0,0,w,0); line(w/2,0,w/2,h); break;
+    case 'U': line(0,0,0,h*0.65); arc(w/2,h*0.65,w/2,h*0.35,Math.PI,0); line(w,0,w,h*0.65); break;
+    case 'V': line(0,0,w/2,h); line(w/2,h,w,0); break;
+    case 'W': line(0,0,w*0.25,h); line(w*0.25,h,w*0.5,h*0.4); line(w*0.5,h*0.4,w*0.75,h); line(w*0.75,h,w,0); break;
+    case 'X': line(0,0,w,h); line(w,0,0,h); break;
+    case 'Y': line(0,0,w/2,h*0.5); line(w,0,w/2,h*0.5); line(w/2,h*0.5,w/2,h); break;
+    case ' ': break;
+    default: line(0,0,w,0); line(0,h,w,h); line(0,0,0,h); line(w,0,w,h); break;
+  }
+  return pts;
+}
+
+function getTextPoints(text, cx, cy, n) {
+  const h = 85;
+  const letterSpacing = h * 0.72;
+  const spaceWidth = h * 0.4;
+
+  let totalWidth = 0;
+  for (const c of text) {
+    totalWidth += c === ' ' ? spaceWidth : letterSpacing;
+  }
+  totalWidth -= letterSpacing * 0.15;
+
+  let allPts = [];
+  let xCursor = cx - totalWidth / 2;
+  for (const c of text) {
+    if (c === ' ') { xCursor += spaceWidth; continue; }
+    allPts = allPts.concat(getLetter(c, xCursor, cy - h/2, h));
+    xCursor += letterSpacing;
+  }
+
+  const pts = [];
+  if (allPts.length === 0) return pts;
+  for (let i = 0; i < n; i++) {
+    const src = allPts[Math.floor(Math.random() * allPts.length)];
+    pts.push({
+      x: src.x + (Math.random()-0.5)*2.5,
+      y: src.y + (Math.random()-0.5)*2.5,
+    });
+  }
+  return pts;
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  GESTURE DETECTION
+// ═══════════════════════════════════════════════════════════════════
+function getFingerStates(lm) {
+  const dist = (p1, p2) => Math.hypot(p1.x - p2.x, p1.y - p2.y);
+  const thumbUp = dist(lm[4], lm[17]) > dist(lm[3], lm[17]) * 1.1;
+  const indexUp = lm[8].y < lm[6].y;
+  const middleUp = lm[12].y < lm[10].y;
+  const ringUp = lm[16].y < lm[14].y;
+  const pinkyUp = lm[20].y < lm[18].y;
+  return { thumbUp, indexUp, middleUp, ringUp, pinkyUp };
+}
+
+function classifyGesture(lm) {
+  if (!lm) return 'none';
+  const { thumbUp, indexUp, middleUp, ringUp, pinkyUp } = getFingerStates(lm);
+  const upCount = [indexUp, middleUp, ringUp, pinkyUp].filter(Boolean).length;
+  const dist = (p1, p2) => Math.hypot(p1.x - p2.x, p1.y - p2.y);
+
+  // Pinch: thumb tip touches index tip
+  const pinchDist = dist(lm[4], lm[8]);
+  if (pinchDist < 0.06 && !middleUp && !ringUp && !pinkyUp) return 'pinch';
+
+  // Gun: thumb + index extended, others curled
+  if (thumbUp && indexUp && !middleUp && !ringUp && !pinkyUp) return 'gun';
+
+  if (upCount >= 3) return 'palm';
+
+  if (upCount === 0) {
+    if (thumbUp) return 'thumb';
+    return 'fist';
+  }
+
+  if (upCount === 1) {
+    if (indexUp) return 'point';
+    if (pinkyUp && thumbUp) return 'shaka';
+  }
+
+  if (upCount === 2) {
+    if (indexUp && middleUp) return 'peace';
+    if (indexUp && pinkyUp) return 'rock';
+  }
+
+  return 'none';
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  INTERACTION STATE
+// ═══════════════════════════════════════════════════════════════════
+let activeHands = [];
+let targetPoints = [];
+let smoothHands = []; // Smoothed hand positions for lerp
+
+function rebuildTargets(hands, timestamp) {
+  if (!hands || hands.length === 0) {
+    // Idle nebula float
+    targetPoints = Array.from({ length: NUM_PARTICLES }, (_, i) => {
+      const angle = (i / NUM_PARTICLES) * Math.PI * 2 * 3;
+      const r = 100 + (i / NUM_PARTICLES) * Math.min(W(), H()) * 0.4;
+      const wobble = Math.sin(i * 0.1) * 30;
+      return {
+        x: W()/2 + Math.cos(angle) * (r + wobble),
+        y: H()/2 + Math.sin(angle) * (r + wobble) * 0.6,
+      };
+    });
+    return;
+  }
+
+  let newTargets = [];
+  const ptsPerHand = Math.floor(NUM_PARTICLES / hands.length);
+
+  hands.forEach(hand => {
+    const { gesture, cx, cy } = hand;
+    const px = cx * W();
+    const py = cy * H();
+    let pts = [];
+    switch (gesture) {
+      case 'fist':  pts = getSaturnPoints(px, py, ptsPerHand, timestamp); break;
+      case 'palm':  pts = getHeartPoints(px, py, ptsPerHand, timestamp); break;
+      case 'point': pts = getTextPoints('I LOVE YOU', px, py, ptsPerHand); break;
+      case 'peace': pts = getTextPoints('SEE YOU', px, py, ptsPerHand); break;
+      case 'thumb': pts = getSupernovaPoints(px, py, ptsPerHand, timestamp); break;
+      case 'rock':  pts = getLightningPoints(px, py, ptsPerHand, timestamp); break;
+      case 'three': pts = getDNAHelixPoints(px, py, ptsPerHand, timestamp); break;
+      case 'shaka': pts = getSnowflakePoints(px, py, ptsPerHand); break;
+      case 'pinch': pts = getBlackHolePoints(px, py, ptsPerHand, timestamp); break;
+      case 'gun':   pts = getCrosshairPoints(px, py, ptsPerHand, timestamp); break;
+      default: {
+        pts = Array.from({ length: ptsPerHand }, () => ({
+          x: Math.random() * W(), y: Math.random() * H()
+        }));
+        break;
+      }
+    }
+    newTargets = newTargets.concat(pts);
+  });
+
+  while (newTargets.length < NUM_PARTICLES) {
+    newTargets.push(newTargets[Math.floor(Math.random() * newTargets.length)]);
+  }
+  targetPoints = newTargets;
+}
+
+// Initial scatter
+rebuildTargets([]);
+for (const p of particles) {
+  p.x = Math.random() * (window.innerWidth || 1200);
+  p.y = Math.random() * (window.innerHeight || 800);
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  WEB AUDIO ENGINE
+// ═══════════════════════════════════════════════════════════════════
+let audioCtx = null;
+let audioEnabled = false;
+let droneOsc = null;
+let droneGain = null;
+let droneFilter = null;
+
+function initAudio() {
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+  // Ambient drone
+  droneOsc = audioCtx.createOscillator();
+  droneOsc.type = 'sine';
+  droneOsc.frequency.value = 110;
+
+  const lfo = audioCtx.createOscillator();
+  lfo.type = 'sine';
+  lfo.frequency.value = 0.3;
+  const lfoGain = audioCtx.createGain();
+  lfoGain.gain.value = 5;
+  lfo.connect(lfoGain);
+  lfoGain.connect(droneOsc.frequency);
+  lfo.start();
+
+  droneFilter = audioCtx.createBiquadFilter();
+  droneFilter.type = 'lowpass';
+  droneFilter.frequency.value = 400;
+  droneFilter.Q.value = 2;
+
+  droneGain = audioCtx.createGain();
+  droneGain.gain.value = 0;
+
+  droneOsc.connect(droneFilter);
+  droneFilter.connect(droneGain);
+  droneGain.connect(audioCtx.destination);
+  droneOsc.start();
+}
+
+function setDroneForGesture(gesture) {
+  if (!audioCtx || !audioEnabled) return;
+  const freqMap = {
+    fist: 80, palm: 220, point: 165, peace: 196,
+    thumb: 330, rock: 110, three: 146, shaka: 196,
+    pinch: 55, gun: 261, none: 110,
+  };
+  const freq = freqMap[gesture] || 110;
+  droneOsc.frequency.linearRampToValueAtTime(freq, audioCtx.currentTime + 0.5);
+  droneFilter.frequency.linearRampToValueAtTime(300 + freq, audioCtx.currentTime + 0.3);
+}
+
+function playChime(gesture) {
+  if (!audioCtx || !audioEnabled) return;
+  const osc = audioCtx.createOscillator();
+  osc.type = 'triangle';
+  const palette = GESTURE_PALETTES[gesture] || GESTURE_PALETTES.none;
+  osc.frequency.value = 400 + palette.hueBase;
+  const g = audioCtx.createGain();
+  g.gain.value = 0.08;
+  g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.6);
+  osc.connect(g);
+  g.connect(audioCtx.destination);
+  osc.start();
+  osc.stop(audioCtx.currentTime + 0.6);
+}
+
+function updateDroneVolume(convergence) {
+  if (!droneGain || !audioEnabled) return;
+  const target = 0.02 + convergence * 0.06;
+  droneGain.gain.linearRampToValueAtTime(target, audioCtx.currentTime + 0.1);
+}
+
+// Audio toggle
+const audioToggle = document.getElementById('audio-toggle');
+audioToggle.addEventListener('click', () => {
+  if (!audioCtx) initAudio();
+  audioEnabled = !audioEnabled;
+  audioToggle.classList.toggle('muted', !audioEnabled);
+  audioToggle.innerHTML = audioEnabled ? '&#128266;' : '&#128264;';
+  if (audioEnabled) {
+    audioCtx.resume();
+    droneGain.gain.linearRampToValueAtTime(0.03, audioCtx.currentTime + 0.3);
+  } else {
+    droneGain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.3);
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════
+//  MEDIAPIPE SETUP
+// ═══════════════════════════════════════════════════════════════════
+let handLandmarker = null;
+let webcamRunning = false;
+const videoEl = document.getElementById('webcam');
+const trackingCanvas = document.getElementById('tracking-canvas');
+const trackingCtx = trackingCanvas.getContext('2d');
+
+let lastVideoTime = -1;
+const labelEl = document.getElementById('gesture-label');
+const loadingEl = document.getElementById('loading-overlay');
+const pipContainer = document.getElementById('pip-container');
+
+const GESTURE_NAMES = {
+  fist: 'Fist  >  Saturn',
+  palm: 'Open Palm  >  Heart',
+  point: 'Point  >  I LOVE YOU',
+  peace: 'Peace  >  SEE YOU',
+  thumb: 'Thumb Up  >  Supernova',
+  rock: 'Rock  >  Lightning',
+  three: 'Three  >  DNA Helix',
+  shaka: 'Shaka  >  Snowflake',
+  pinch: 'Pinch  >  Black Hole',
+  gun: 'Gun  >  Crosshair',
+  none: 'Show your hand to begin',
+};
+
+async function initMediaPipe() {
+  const vision = await FilesetResolver.forVisionTasks(
+    "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+  );
+  handLandmarker = await HandLandmarker.createFromOptions(vision, {
+    baseOptions: {
+      modelAssetPath: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+      delegate: "GPU"
+    },
+    runningMode: "VIDEO",
+    numHands: 2,
+    minHandDetectionConfidence: 0.5,
+    minHandPresenceConfidence: 0.5,
+    minTrackingConfidence: 0.5,
+  });
+
+  const stream = await navigator.mediaDevices.getUserMedia({
+    video: { width: 640, height: 480, facingMode: 'user' }
+  });
+  videoEl.srcObject = stream;
+  videoEl.onloadeddata = () => {
+    webcamRunning = true;
+    trackingCanvas.width = videoEl.videoWidth;
+    trackingCanvas.height = videoEl.videoHeight;
+    setTimeout(() => { loadingEl.classList.add('hidden'); }, 600);
+    requestAnimationFrame(render);
+  };
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  DETECTION LOOP
+// ═══════════════════════════════════════════════════════════════════
+let lastGestureName = 'none';
+
+function detectHands(timestamp) {
+  if (!handLandmarker || !webcamRunning) return;
+  if (videoEl.currentTime === lastVideoTime) return;
+  lastVideoTime = videoEl.currentTime;
+
+  if (trackingCanvas.width !== videoEl.videoWidth && videoEl.videoWidth > 0) {
+    trackingCanvas.width = videoEl.videoWidth;
+    trackingCanvas.height = videoEl.videoHeight;
+  }
+
+  const results = handLandmarker.detectForVideo(videoEl, performance.now());
+
+  trackingCtx.clearRect(0, 0, trackingCanvas.width, trackingCanvas.height);
+  let detectedHands = [];
+
+  if (results.landmarks && results.landmarks.length > 0) {
+    for (const lm of results.landmarks) {
+      // Draw skeleton
+      const palette = GESTURE_PALETTES[classifyGesture(lm)] || GESTURE_PALETTES.none;
+      trackingCtx.strokeStyle = palette.border;
+      trackingCtx.lineWidth = 2.5;
+      trackingCtx.fillStyle = '#fff';
+
+      const connections = [
+        [0,1],[1,2],[2,3],[3,4],
+        [0,5],[5,6],[6,7],[7,8],
+        [5,9],[9,10],[10,11],[11,12],
+        [9,13],[13,14],[14,15],[15,16],
+        [13,17],[0,17],[17,18],[18,19],[19,20]
+      ];
+
+      trackingCtx.beginPath();
+      for (const [i, j] of connections) {
+        trackingCtx.moveTo(lm[i].x * trackingCanvas.width, lm[i].y * trackingCanvas.height);
+        trackingCtx.lineTo(lm[j].x * trackingCanvas.width, lm[j].y * trackingCanvas.height);
+      }
+      trackingCtx.stroke();
+
+      for (const p of lm) {
+        trackingCtx.beginPath();
+        trackingCtx.arc(p.x * trackingCanvas.width, p.y * trackingCanvas.height, 3.5, 0, 2*Math.PI);
+        trackingCtx.fill();
+      }
+
+      let sumX = 0, sumY = 0;
+      for (const l of lm) { sumX += l.x; sumY += l.y; }
+      const cx = 1 - sumX / lm.length;
+      const cy = sumY / lm.length;
+      const gesture = classifyGesture(lm);
+      detectedHands.push({ gesture, cx, cy });
+    }
+  }
+
+  // State change detection
+  let stateChanged = false;
+  if (detectedHands.length !== activeHands.length) {
+    stateChanged = true;
+  } else {
+    for (let i = 0; i < detectedHands.length; i++) {
+      if (detectedHands[i].gesture !== activeHands[i].gesture) stateChanged = true;
+      if (Math.hypot(detectedHands[i].cx - activeHands[i].cx, detectedHands[i].cy - activeHands[i].cy) > 0.03) stateChanged = true;
+    }
+  }
+
+  if (stateChanged) {
+    activeHands = detectedHands;
+    rebuildTargets(activeHands, timestamp);
+
+    // Determine primary gesture
+    const primaryGesture = activeHands.length > 0 ? activeHands[0].gesture : 'none';
+
+    if (primaryGesture !== lastGestureName) {
+      lastGestureName = primaryGesture;
+      const palette = GESTURE_PALETTES[primaryGesture] || GESTURE_PALETTES.none;
+
+      // Shockwave
+      if (activeHands.length > 0) {
+        for (const h of activeHands) {
+          triggerShockwave(h.cx * W(), h.cy * H(), palette.hueBase);
+        }
+      }
+
+      // Audio
+      setDroneForGesture(primaryGesture);
+      playChime(primaryGesture);
+
+      // Update bokeh colors
+      updateBokehColors(palette);
+
+      // Update PiP border
+      pipContainer.style.borderColor = palette.border;
+      pipContainer.style.boxShadow = `0 0 14px ${palette.shadow}, 0 0 40px ${palette.shadow.replace('0.5', '0.2')}, inset 0 0 20px rgba(0,0,0,0.5)`;
+
+      // Animate label
+      labelEl.classList.add('switching');
+      setTimeout(() => {
+        if (activeHands.length === 0) {
+          labelEl.innerText = 'Show your hand to begin';
+        } else {
+          const names = activeHands.map(h => GESTURE_NAMES[h.gesture] || h.gesture);
+          labelEl.innerText = names.join(' & ');
+        }
+        labelEl.style.color = palette.border;
+        labelEl.classList.remove('switching');
+      }, 250);
+
+      // Update palette target
+      targetPalette = palette;
+      paletteT = 0;
+
+      // Highlight active hint row
+      document.querySelectorAll('.hint-row').forEach(row => {
+        row.classList.toggle('active', row.dataset.gesture === primaryGesture);
+      });
+    }
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  FPS TRACKING
+// ═══════════════════════════════════════════════════════════════════
+let frameCount = 0;
+let lastFpsUpdate = 0;
+const fpsDisplay = document.getElementById('fps-display');
+
+// ═══════════════════════════════════════════════════════════════════
+//  RENDER LOOP
+// ═══════════════════════════════════════════════════════════════════
+function render(timestamp) {
+  detectHands(timestamp);
+
+  // FPS counter
+  frameCount++;
+  if (timestamp - lastFpsUpdate > 500) {
+    const fps = Math.round(frameCount / ((timestamp - lastFpsUpdate) / 1000));
+    fpsDisplay.textContent = fps + ' FPS';
+    frameCount = 0;
+    lastFpsUpdate = timestamp;
+  }
+
+  // Palette interpolation
+  if (paletteT < 1) {
+    paletteT = Math.min(1, paletteT + 0.02);
+  }
+  const activePalette = paletteT >= 1 ? targetPalette : lerpPalette(currentPalette, targetPalette, paletteT);
+  if (paletteT >= 1) currentPalette = targetPalette;
+
+  const cw = W(), ch = H();
+
+  // Clear with trail fade
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = 'rgba(0,0,0,0.8)';
+  ctx.fillRect(0, 0, cw, ch);
+
+  // Background layers
+  ctx.globalCompositeOperation = 'lighter';
+  drawStarfield(timestamp);
+  drawNebulae();
+  drawBokeh();
+  spawnShootingStar(timestamp);
+  drawShootingStars();
+  drawShockwaves();
+
+  // ── PARTICLES ─────────────────────────────────────────
+  ctx.globalCompositeOperation = 'lighter';
+  const HUE_BANDS = 16;
+  const bands = Array.from({length: HUE_BANDS}, () => []);
+
+  let totalConvergence = 0;
+
+  // Update animated shapes every frame for dynamic gestures
+  if (activeHands.length > 0) {
+    // Continuously rebuild for animated shapes
+    const gestures = activeHands.map(h => h.gesture);
+    const animatedGestures = ['fist', 'palm', 'thumb', 'rock', 'three', 'pinch', 'gun'];
+    if (gestures.some(g => animatedGestures.includes(g))) {
+      rebuildTargets(activeHands, timestamp);
+    }
+  }
+
+  for (let i = 0; i < NUM_PARTICLES; i++) {
+    const p = particles[i];
+    const tp = targetPoints[i];
+    if (!tp) continue;
+
+    const tx = tp.x;
+    const ty = tp.y;
+
+    // Closest hand distance
+    let minDist2 = Infinity;
+    if (activeHands.length > 0) {
+      for (const h of activeHands) {
+        const d2 = (p.x - h.cx * cw) ** 2 + (p.y - h.cy * ch) ** 2;
+        if (d2 < minDist2) minDist2 = d2;
+      }
+    }
+
+    const proximity = minDist2 < 160000 ? Math.max(0, 1 - Math.sqrt(minDist2) / 400) : 0;
+    totalConvergence += proximity;
+
+    // Physics with elastic overshoot
+    const dx = tx - p.x;
+    const dy = ty - p.y;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    const overshoot = dist < 5 ? 1.02 : 1;
+    p.vx = p.vx * 0.76 + dx * p.speed * overshoot;
+    p.vy = p.vy * 0.76 + dy * p.speed * overshoot;
+    p.x += p.vx;
+    p.y += p.vy;
+
+    p.life += 0.003;
+
+    // Trail
+    p.trail.push({ x: p.x, y: p.y });
+    if (p.trail.length > p.maxTrail) p.trail.shift();
+
+    // Twinkle
+    const twinkle = 0.65 + 0.35 * Math.sin(p.life * 70 + i * 0.13);
+
+    const hue = (activePalette.hueBase + (i % 100) / 100 * activePalette.hueRange + p.life * 20 + proximity * 30) % 360;
+    const sz = p.baseSize * (1 + proximity * 1.4) * twinkle;
+    const brightness = 60 + proximity * 30;
+    const alpha = p.alpha * (0.7 + proximity * 0.3);
+
+    const band = Math.floor((hue % 360) / (360 / HUE_BANDS));
+    bands[Math.min(band, HUE_BANDS-1)].push({ x: p.x, y: p.y, sz, hue, brightness, alpha, proximity, trail: p.trail });
+  }
+
+  // Audio convergence
+  updateDroneVolume(totalConvergence / NUM_PARTICLES);
+
+  // Draw particle trails
+  ctx.lineWidth = 0.5;
+  for (const band of bands) {
+    if (band.length === 0) continue;
+    const rep = band[0];
+    ctx.strokeStyle = `hsla(${rep.hue},${activePalette.sat}%,50%,0.15)`;
+    ctx.beginPath();
+    for (const p of band) {
+      if (p.trail.length < 2) continue;
+      ctx.moveTo(p.trail[0].x, p.trail[0].y);
+      for (let j = 1; j < p.trail.length; j++) {
+        ctx.lineTo(p.trail[j].x, p.trail[j].y);
+      }
+    }
+    ctx.stroke();
+  }
+
+  // Draw outer glow pass
+  for (const band of bands) {
+    if (band.length === 0) continue;
+    const rep = band[Math.floor(band.length / 2)];
+    ctx.shadowColor = `hsl(${rep.hue},${activePalette.sat}%,60%)`;
+    ctx.shadowBlur = 5;
+    ctx.beginPath();
+    for (const { x, y, sz } of band) {
+      ctx.moveTo(x + sz * 1.3, y);
+      ctx.arc(x, y, sz * 1.3, 0, Math.PI * 2);
+    }
+    const avgAlpha = band.reduce((s,p) => s + p.alpha, 0) / band.length;
+    ctx.fillStyle = `hsla(${rep.hue},${activePalette.sat - 5}%,${rep.brightness}%,${avgAlpha * 0.18})`;
+    ctx.fill();
+  }
+
+  ctx.shadowBlur = 0;
+
+  // Crisp core pass
+  for (const band of bands) {
+    if (band.length === 0) continue;
+    const rep = band[Math.floor(band.length / 2)];
+    ctx.beginPath();
+    for (const { x, y, sz } of band) {
+      ctx.moveTo(x + sz * 0.55, y);
+      ctx.arc(x, y, sz * 0.55, 0, Math.PI * 2);
+    }
+    ctx.fillStyle = `hsla(${rep.hue},100%,95%,0.88)`;
+    ctx.fill();
+  }
+
+  // Chromatic aberration ring effect per hand
+  if (activeHands.length > 0) {
+    for (const h of activeHands) {
+      const hcx = h.cx * cw;
+      const hcy = h.cy * ch;
+      const palette = GESTURE_PALETTES[h.gesture] || GESTURE_PALETTES.none;
+
+      // Subtle RGB split rings
+      const ringR = 120;
+      ctx.lineWidth = 1;
+      for (let offset = -2; offset <= 2; offset += 2) {
+        const hue = palette.hueBase + offset * 30;
+        ctx.strokeStyle = `hsla(${hue},90%,60%,0.08)`;
+        ctx.beginPath();
+        ctx.arc(hcx + offset, hcy, ringR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+  }
+
+  // Hand center glow pulse
+  if (activeHands.length > 0 && timestamp) {
+    ctx.globalCompositeOperation = 'lighter';
+    const pulse = 0.5 + 0.5 * Math.sin(timestamp * 0.004);
+    for (const h of activeHands) {
+      const hcx = h.cx * cw;
+      const hcy = h.cy * ch;
+      const palette = GESTURE_PALETTES[h.gesture] || GESTURE_PALETTES.none;
+      const pGrd = ctx.createRadialGradient(hcx, hcy, 0, hcx, hcy, 70 + pulse * 40);
+      pGrd.addColorStop(0, `hsla(${palette.hueBase},80%,60%,${0.1 + pulse * 0.08})`);
+      pGrd.addColorStop(1, 'transparent');
+      ctx.beginPath();
+      ctx.arc(hcx, hcy, 100 + pulse * 40, 0, Math.PI * 2);
+      ctx.fillStyle = pGrd;
+      ctx.fill();
+    }
+  }
+
+  ctx.globalCompositeOperation = 'source-over';
+  requestAnimationFrame(render);
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  BOOT
+// ═══════════════════════════════════════════════════════════════════
+initMediaPipe().catch(err => {
+  console.error('MediaPipe init failed:', err);
+  document.querySelector('.loading-sub').textContent = 'Camera permission required.';
+});
+</script>
+</body>
+</html>
