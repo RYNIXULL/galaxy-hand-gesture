@@ -1,4 +1,4 @@
-# Galaxy Hand Gesture ✨
+# Galaxy Hand Gesture 
 
 Interactive Neon Hand Gesture using MediaPipe and HTML5 Canvas.
 
